@@ -23,8 +23,9 @@ services:
         sync: false
 
   # SONIQ Frontend Static Site
-  - type: static
+  - type: web
     name: soniq-web
+    runtime: static
     plan: free
     buildCommand: npm install && npm run build
     staticPublishPath: ./dist
