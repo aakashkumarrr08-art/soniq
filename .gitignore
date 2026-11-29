@@ -1,0 +1,69 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+*.env
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies & Build Output
+node_modules
+dist
+dist-ssr
+*.local
+
+# Database Backups & Snapshots
+backups/
+backend/backups/
+*.dump
+*.bson
+
+# User Uploads & Media Binaries
+uploads/*
+!uploads/.gitkeep
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Scratch Directory
+scratch/
+backend/scratch/
+
+# Generated Pipeline Evidence & Candidate Files
+SONIQ_PHASE7A_METADATA_EVIDENCE.json
+SONIQ_PHASE7A_METADATA_CANDIDATES.csv
+SONIQ_PHASE7D_EVIDENCE.json
+SONIQ_PHASE7D2_FINAL_APPROVED.csv
+SONIQ_PHASE*.csv
+
+# Backend Generated Manifests & Audit Artifacts
+backend/candidate_manifest.csv
+backend/candidate_manifest.json
+backend/phase6_batch_500_manifest.csv
+backend/phase6_batch_500_manifest.json
+backend/exclusion_index.json
+backend/audit_all_500_results.json
+backend/scripts/audit_results.json
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

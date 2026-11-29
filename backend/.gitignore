@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.env
+backups/
+uploads/*
+!uploads/.gitkeep
+candidate_manifest.csv
+candidate_manifest.json
+phase6_batch_500_manifest.csv
+phase6_batch_500_manifest.json
+exclusion_index.json
+audit_all_500_results.json
+scripts/audit_results.json
+.DS_Store
+Thumbs.db
