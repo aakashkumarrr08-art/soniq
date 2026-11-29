@@ -15,6 +15,13 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const mongoose = require('mongoose');
+const dotenv = require('dotenv');
+
+// Safely load environment variables from backend/.env if it exists
+const envPath = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envPath)) {
+  dotenv.config({ path: envPath });
+}
 
 const LOCAL_DB_NAME = 'vasufy';
 const LOCAL_MONGO_URI = process.env.LOCAL_MONGODB_URI || 'mongodb://127.0.0.1:27017/vasufy?directConnection=true';
@@ -22,7 +29,33 @@ const LOCAL_MONGO_URI = process.env.LOCAL_MONGODB_URI || 'mongodb://127.0.0.1:27
 // Helper to mask credentials in connection strings
 function maskUri(uri) {
   if (!uri) return '';
-  return uri.replace(/\/\/([^:]+):([^@]+)@/, '//$1:********@');
+  try {
+    const parsed = new URL(uri);
+    if (parsed.password) {
+      parsed.password = '********';
+    }
+    return parsed.toString();
+  } catch {
+    return uri.replace(/(\/\/[^:]+:)([^@]+)@([^/?]+)/, '$1********@$3');
+  }
+}
+
+function normalizeMongoUri(rawUri, targetDb = LOCAL_DB_NAME) {
+  if (!rawUri || !rawUri.trim()) return '';
+  const trimmed = rawUri.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const pathname = (parsed.pathname || '').trim();
+    if (!pathname || pathname === '/' || pathname.toLowerCase() === '/test') {
+      parsed.pathname = '/' + targetDb;
+    }
+    return parsed.toString();
+  } catch {
+    if (!trimmed.includes(`/${targetDb}`)) {
+      return trimmed.replace(/\/(\?|$)/, `/${targetDb}$1`);
+    }
+    return trimmed;
+  }
 }
 
 // Find binary helper
@@ -44,7 +77,7 @@ function findBinary(name) {
 
 async function getCollectionStats(uri, dbName) {
   const conn = await mongoose.createConnection(uri, {
-    serverSelectionTimeoutMS: 12000,
+    serverSelectionTimeoutMS: 15000,
   }).asPromise();
 
   try {
@@ -55,7 +88,14 @@ async function getCollectionStats(uri, dbName) {
     for (const col of collections) {
       if (col.name.startsWith('system.')) continue;
       const count = await db.collection(col.name).countDocuments();
-      stats[col.name] = count;
+      let indexCount = 0;
+      try {
+        const indexes = await db.collection(col.name).indexes();
+        indexCount = indexes.length;
+      } catch {
+        indexCount = 1;
+      }
+      stats[col.name] = { count, indexCount };
     }
 
     return stats;
@@ -69,7 +109,7 @@ async function run() {
   console.log('  SONIQ — Safe MongoDB Atlas Migration Automation');
   console.log('='.repeat(70));
 
-  const targetUri = process.argv[2] || process.env.ATLAS_TARGET_URI;
+  const targetUri = process.argv[2] || process.env.MONGODB_ATLAS_URI || process.env.ATLAS_TARGET_URI;
 
   if (!targetUri) {
     console.log('\n[INFO] No target Atlas URI provided.');
@@ -103,14 +143,15 @@ async function run() {
   }
 
   const localCollections = Object.keys(localStats).sort();
-  const totalLocalDocs = Object.values(localStats).reduce((a, b) => a + b, 0);
+  const totalLocalDocs = Object.values(localStats).reduce((a, b) => a + b.count, 0);
 
   console.log(`\nLocal Database Inventory:`);
-  console.log('-'.repeat(50));
+  console.log('-'.repeat(55));
   for (const col of localCollections) {
-    console.log(`  • ${col.padEnd(25)} : ${localStats[col].toLocaleString()} docs`);
+    const s = localStats[col];
+    console.log(`  • ${col.padEnd(22)} : ${s.count.toLocaleString().padStart(6)} docs (${s.indexCount} indexes)`);
   }
-  console.log('-'.repeat(50));
+  console.log('-'.repeat(55));
   console.log(`  Total Collections: ${localCollections.length}`);
   console.log(`  Total Documents:   ${totalLocalDocs.toLocaleString()}\n`);
 
@@ -131,9 +172,8 @@ async function run() {
   console.log(`Target Atlas URI: ${maskUri(targetUri)}`);
 
   // Ensure DB name in URI or target
-  let finalTargetUri = targetUri.trim();
-  // If target URI does not specify /vasufy, notify
   const targetDbName = LOCAL_DB_NAME;
+  let finalTargetUri = normalizeMongoUri(targetUri.trim(), targetDbName);
 
   // 3. Create isolated temporary directory for export
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'soniq-atlas-migration-'));
@@ -166,40 +206,44 @@ async function run() {
     console.log(`\n[STEP 3/3] Verifying collection integrity on MongoDB Atlas...`);
     const targetStats = await getCollectionStats(finalTargetUri, targetDbName);
     const targetCollections = Object.keys(targetStats).sort();
-    const totalTargetDocs = Object.values(targetStats).reduce((a, b) => a + b, 0);
+    const totalTargetDocs = Object.values(targetStats).reduce((a, b) => a + b.count, 0);
 
     console.log('\nMigration Verification Results:');
-    console.log('='.repeat(70));
+    console.log('='.repeat(80));
     console.log(
-      'Collection Name'.padEnd(25) +
-      'Local (Source)'.padEnd(18) +
-      'Atlas (Target)'.padEnd(18) +
+      'Collection Name'.padEnd(22) +
+      'Local Docs'.padEnd(14) +
+      'Atlas Docs'.padEnd(14) +
+      'Indexes (Src/Tgt)'.padEnd(20) +
       'Status'
     );
-    console.log('-'.repeat(70));
+    console.log('-'.repeat(80));
 
     let allMatched = true;
     for (const col of localCollections) {
-      const srcCount = localStats[col] || 0;
-      const tgtCount = targetStats[col] || 0;
-      const match = srcCount === tgtCount;
-      if (!match) allMatched = false;
-      const status = match ? '✓ MATCH' : '✗ MISMATCH';
+      const src = localStats[col] || { count: 0, indexCount: 0 };
+      const tgt = targetStats[col] || { count: 0, indexCount: 0 };
+      const countMatch = src.count === tgt.count;
+      const indexMatch = src.indexCount === tgt.indexCount;
+      if (!countMatch || !indexMatch) allMatched = false;
+      const status = (countMatch && indexMatch) ? '✓ MATCH' : '✗ MISMATCH';
+      const indexStr = `${src.indexCount} / ${tgt.indexCount}`;
       console.log(
-        col.padEnd(25) +
-        srcCount.toString().padEnd(18) +
-        tgtCount.toString().padEnd(18) +
+        col.padEnd(22) +
+        src.count.toString().padEnd(14) +
+        tgt.count.toString().padEnd(14) +
+        indexStr.padEnd(20) +
         status
       );
     }
-    console.log('='.repeat(70));
+    console.log('='.repeat(80));
     console.log(`Source Total: ${totalLocalDocs.toLocaleString()} documents across ${localCollections.length} collections`);
     console.log(`Target Total: ${totalTargetDocs.toLocaleString()} documents across ${targetCollections.length} collections`);
 
     if (allMatched && totalLocalDocs === totalTargetDocs) {
-      console.log('\n🎉 SUCCESS: All collections and documents successfully migrated and verified on MongoDB Atlas!');
+      console.log('\n🎉 SUCCESS: All collections, documents, and indexes successfully migrated and verified on MongoDB Atlas!');
     } else {
-      console.warn('\n⚠️  WARNING: Document counts differ between local and target. Review the table above.');
+      console.warn('\n⚠️  WARNING: Discrepancies detected between local and target. Review the table above.');
     }
   } finally {
     // Clean up temporary export files

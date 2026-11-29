@@ -54,7 +54,7 @@ export const CANONICAL_OFFICIAL_YOUTUBE_TRACKS = [
   { videoId: "SAcpESN_Fk4", title: "Dil Diyan Gallan", artist: "Atif Aslam", albumTitle: "Tiger Zinda Hai", genre: "Bollywood", language: "Hindi", label: "YRF", channel: "YRF", duration: 260, durationFormatted: "4:20", moods: ["romantic", "chill"], tags: ["bollywood", "atif", "love"] },
   { videoId: "gIOea2pgfIo", title: "Tere Sang Yaara", artist: "Atif Aslam", albumTitle: "Rustom", genre: "Bollywood", language: "Hindi", label: "Zee Music Company", channel: "Zee Music Company", duration: 290, durationFormatted: "4:50", moods: ["romantic", "chill"], tags: ["bollywood", "atif", "love"] },
   { videoId: "qpIdoaaPa6U", title: "Jeene Laga Hoon", artist: "Atif Aslam", albumTitle: "Ramaiya Vastavaiya", genre: "Bollywood", language: "Hindi", label: "Tips Official", channel: "Tips Official", duration: 237, durationFormatted: "3:57", moods: ["romantic", "happy"], tags: ["bollywood", "atif", "love"] },
-  { videoId: "F2s7Ww3V28g", title: "Main Rang Sharbaton Ka", artist: "Atif Aslam", albumTitle: "Phata Poster Nikhla Hero", genre: "Bollywood", language: "Hindi", label: "Tips Official", channel: "Tips Official", duration: 263, durationFormatted: "4:23", moods: ["romantic", "happy"], tags: ["bollywood", "atif"] },
+  { videoId: "aKdqQ5BC_S4", title: "Main Rang Sharbaton Ka", artist: "Atif Aslam", albumTitle: "Phata Poster Nikhla Hero", genre: "Bollywood", language: "Hindi", label: "Tips Official", channel: "Tips Official", duration: 263, durationFormatted: "4:23", moods: ["romantic", "happy"], tags: ["bollywood", "atif"] },
   { videoId: "P8PWN1OmZOA", title: "Tu Jaane Na", artist: "Atif Aslam", albumTitle: "Ajab Prem Ki Ghazab Kahani", genre: "Bollywood", language: "Hindi", label: "Tips Official", channel: "Tips Official", duration: 338, durationFormatted: "5:38", moods: ["sad", "romantic", "chill"], tags: ["bollywood", "atif", "classic"] },
 
   // Shreya Ghoshal
@@ -384,32 +384,68 @@ export async function executeUnifiedSearch({
 
   const [localSongs, audiusSongs, ytSongs, jamendoSongs] = await Promise.all(searchPromises);
 
-  // Group by provider
+  // Safe deduplication: Normalize track identity by title and artist
+  const normalizeTrackKey = (t) => {
+    if (!t) return '';
+    const title = (t.title || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const artist = (t.artist || t.primaryArtist || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    return title && artist ? `${title}:::${artist}` : `id:::${t.id || t._id}`;
+  };
+
+  const isReliableLocal = (t) => {
+    if (!t) return false;
+    const isDbId = t._id && /^[0-9a-fA-F]{24}$/.test(String(t._id));
+    const cover = (t.coverImage || t.image || '').trim();
+    return Boolean(isDbId && cover && !cover.includes('localhost') && !cover.includes('127.0.0.1') && cover !== 'undefined' && cover !== 'null');
+  };
+
+  const dedupMap = new Map();
+  const combined = [];
+
+  function registerTrack(track) {
+    if (!track) return;
+    const key = normalizeTrackKey(track);
+    if (!key) {
+      combined.push(track);
+      return;
+    }
+
+    if (!dedupMap.has(key)) {
+      dedupMap.set(key, track);
+      combined.push(track);
+      return;
+    }
+
+    const existing = dedupMap.get(key);
+    // If existing candidate is in-memory/canonical (yt_*) and new candidate is a genuine MongoDB record with reliable metadata,
+    // prefer the database record while preserving its exact licensing flags
+    if (!isReliableLocal(existing) && isReliableLocal(track)) {
+      const idx = combined.indexOf(existing);
+      if (idx !== -1) {
+        combined[idx] = track;
+      }
+      dedupMap.set(key, track);
+    }
+  }
+
+  // Priority ordering with deduplication:
+  // 1. Genuine local database songs (preserves official database status and licensing rules)
+  // 2. Verified canonical YouTube releases (supplements catalogue without duplicating DB entries)
+  // 3. Multi-source open catalogue tracks (Audius and Jamendo)
+  localSongs.forEach(registerTrack);
+  ytSongs.forEach(registerTrack);
+  audiusSongs.forEach(registerTrack);
+  jamendoSongs.forEach(registerTrack);
+
+  // Group by provider from deduplicated results
   const countsByProvider = {
-    local: localSongs.filter(s => s.isPlayable).length,
-    audius: audiusSongs.filter(s => s.isPlayable).length,
-    youtube: ytSongs.filter(s => s.isPlayable).length,
-    jamendo: jamendoSongs.filter(s => s.isPlayable).length,
+    local: combined.filter(s => s.source !== 'youtube_official' && s.provider !== 'youtube' && s.provider !== 'audius' && s.provider !== 'jamendo' && s.isPlayable).length,
+    audius: combined.filter(s => s.provider === 'audius' && s.isPlayable).length,
+    youtube: combined.filter(s => (s.source === 'youtube_official' || s.provider === 'youtube') && s.isPlayable).length,
+    jamendo: combined.filter(s => s.provider === 'jamendo' && s.isPlayable).length,
     archive_org: 0,
     totalPlayable: 0
   };
-
-  // Priority ordering: When canonical YouTube tracks matched query, place official releases first
-  const combined = [];
-  if (ytSongs.length > 0) {
-    combined.push(...ytSongs);
-    if (localSongs.length > 0) combined.push(...localSongs);
-    if (audiusSongs.length > 0) combined.push(...audiusSongs);
-    if (jamendoSongs.length > 0) combined.push(...jamendoSongs);
-  } else {
-    // Interleave results for general multi-source discovery
-    const maxLen = Math.max(localSongs.length, audiusSongs.length, jamendoSongs.length);
-    for (let i = 0; i < maxLen; i++) {
-      if (localSongs[i]) combined.push(localSongs[i]);
-      if (audiusSongs[i]) combined.push(audiusSongs[i]);
-      if (jamendoSongs[i]) combined.push(jamendoSongs[i]);
-    }
-  }
 
   countsByProvider.totalPlayable = combined.filter(s => s.isPlayable).length;
 

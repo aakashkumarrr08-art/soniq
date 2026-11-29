@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Play, Pause, Heart, Share2, Check } from 'lucide-react';
 import { usePlayer } from '../../context/PlayerContext';
+import { sanitizeImageUrl, handleCoverError, SAFE_FALLBACK_COVER } from '../../utils/mediaMetadata';
 
 export const HeroHeader = ({
   type = 'PLAYLIST',
@@ -44,7 +45,8 @@ export const HeroHeader = ({
       {/* Top Banner Content */}
       <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 sm:gap-8 z-10">
         <img
-          src={coverImage}
+          src={sanitizeImageUrl(coverImage, SAFE_FALLBACK_COVER)}
+          onError={handleCoverError}
           alt={title}
           className={`w-36 h-36 sm:w-52 sm:h-52 md:w-56 md:h-56 object-cover object-top shadow-2xl shrink-0 border border-white/10 ${
             isArtist ? 'rounded-full aspect-square ring-4 ring-black/40' : 'rounded-2xl'

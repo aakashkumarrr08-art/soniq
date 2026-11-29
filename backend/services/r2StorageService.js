@@ -39,8 +39,20 @@ export const uploadMediaFile = async (file, folder = 'music') => {
     }
   }
 
-  // Fallback: Local uploads directory served via Express
-  const host = process.env.SERVER_URL || `http://localhost:${process.env.PORT || 5001}`;
+  // Fallback: Local uploads directory served via Express.
+  // In production environments (or when deployed on Render), ensure we never generate
+  // unreachable or mixed-content http://localhost URLs.
+  const configuredHost = (process.env.SERVER_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
+  if (configuredHost) {
+    return `${configuredHost}/uploads/${file.filename}`;
+  }
+
+  const isProduction = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  if (isProduction) {
+    return `/uploads/${file.filename}`;
+  }
+
+  const host = `http://localhost:${process.env.PORT || 5001}`;
   return `${host}/uploads/${file.filename}`;
 };
 

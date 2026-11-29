@@ -579,6 +579,9 @@ export const playSong = async (req, res, next) => {
     }
 
     if (!song) {
+      if (/^(track-\d+|mock-|temp-|client-|local-)/i.test(req.params.id)) {
+        return apiSuccess(res, { skipped: true, songId: req.params.id }, 'Synthetic track skipped');
+      }
       return apiError(res, 'Song not found', 404, 'SONG_NOT_FOUND');
     }
 

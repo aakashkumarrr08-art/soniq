@@ -112,27 +112,57 @@ export const Search = () => {
           setProviderCounts(unifiedRes.data.countsByProvider);
         }
 
-        // Combine unified and catalog songs without duplicates
-        const seenIds = new Set();
+        // Helper to normalize strings for robust comparison
+        const normStr = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+        // Check if an item is a genuine MongoDB database song with valid artwork
+        const isReliableDbTrack = (track) => {
+          if (!track) return false;
+          const isDbId = track._id && /^[0-9a-fA-F]{24}$/.test(String(track._id));
+          const cover = (track.coverImage || track.image || '').trim();
+          const hasValidArtwork = Boolean(cover && !cover.includes('localhost') && !cover.includes('127.0.0.1') && cover !== 'undefined' && cover !== 'null');
+          return isDbId && hasValidArtwork;
+        };
+
+        // Combine catalog and unified songs with title + artist deduplication
+        const dedupTrackMap = new Map();
         const mergedSongs = [];
-        
-        [...unifiedSongs, ...catalogSongs].forEach(track => {
+
+        // Priority ordering: catalog database songs first, then unified search songs
+        [...catalogSongs, ...unifiedSongs].forEach(track => {
           const id = track.id || track._id;
-          if (id && !seenIds.has(id)) {
-            seenIds.add(id);
-            const norm = {
-              ...track,
-              id,
-              _id: id,
-              youtubeVideoId: track.youtubeVideoId || track.videoId
-            };
+          if (!id) return;
+          const normTitle = normStr(track.title);
+          const normArtist = normStr(track.artist || track.primaryArtist);
+          const trackKey = normTitle && normArtist ? `${normTitle}:::${normArtist}` : `id:::${id}`;
+
+          const norm = {
+            ...track,
+            id,
+            _id: id,
+            youtubeVideoId: track.youtubeVideoId || track.videoId
+          };
+
+          if (!dedupTrackMap.has(trackKey)) {
+            dedupTrackMap.set(trackKey, norm);
             mergedSongs.push(norm);
+          } else {
+            const existing = dedupTrackMap.get(trackKey);
+            // If existing is not a database record (e.g. synthetic yt_*), but candidate is a genuine DB record with reliable artwork,
+            // replace with the database record to preserve official metadata and working artwork
+            if (!isReliableDbTrack(existing) && isReliableDbTrack(norm)) {
+              const idx = mergedSongs.indexOf(existing);
+              if (idx !== -1) {
+                mergedSongs[idx] = norm;
+              }
+              dedupTrackMap.set(trackKey, norm);
+            }
           }
         });
 
         let top = null;
         if (mergedSongs.length > 0) {
-          const exact = mergedSongs.find(s => s.title?.toLowerCase() === trimmed.toLowerCase());
+          const exact = mergedSongs.find(s => normStr(s.title) === normStr(trimmed));
           top = exact ? { type: 'song', item: exact } : { type: 'song', item: mergedSongs[0] };
         } else if (artists.length > 0) {
           top = { type: 'artist', item: artists[0] };

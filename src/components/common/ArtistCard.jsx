@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import { usePlayer } from '../../context/PlayerContext';
+import { getArtistImage, handleCoverError } from '../../utils/mediaMetadata';
 
 export const ArtistCard = ({ artist }) => {
   const navigate = useNavigate();
@@ -32,7 +33,8 @@ export const ArtistCard = ({ artist }) => {
       {/* Clean Circular Artist Image */}
       <div className="relative aspect-square w-full max-w-[170px] rounded-full overflow-hidden mb-3 sm:mb-4 bg-vasufy-input shadow-lg ring-1 ring-white/10 group-hover:ring-[#1ed760]/40 transition-all">
         <img
-          src={artist.image || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=600&q=80'}
+          src={getArtistImage(artist)}
+          onError={handleCoverError}
           alt={artist.name}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"

@@ -163,6 +163,7 @@ export const PlayerProvider = ({ children }) => {
   const audioRef = useRef(new Audio());
   const prevVolumeRef = useRef(0.8);
   const ytControllerRef = useRef(null);
+  const lastTrackedPlayIdRef = useRef(null);
 
   const registerYtController = useCallback((controller) => {
     ytControllerRef.current = controller;
@@ -172,6 +173,7 @@ export const PlayerProvider = ({ children }) => {
   const handleTrackEnd = useCallback(() => {
     const mode = repeatModeRef.current;
     if (mode === "one") {
+      lastTrackedPlayIdRef.current = null;
       if (playbackModeRef.current === "youtube") {
         ytControllerRef.current?.seek(0);
         ytControllerRef.current?.play();
@@ -261,9 +263,6 @@ export const PlayerProvider = ({ children }) => {
       }
       setDuration(currentTrack.duration || 240);
       setIsYouTubeDockOpen(true);
-      if (currentTrack._id || currentTrack.id) {
-        songsAPI.play(currentTrack._id || currentTrack.id).catch(() => {});
-      }
     } else {
       // Pause YouTube player if active
       ytControllerRef.current?.pause();
@@ -283,8 +282,14 @@ export const PlayerProvider = ({ children }) => {
           });
         }
       }
-      if (currentTrack._id || currentTrack.id) {
-        songsAPI.play(currentTrack._id || currentTrack.id).catch(() => {});
+    }
+
+    // Exactly-once playback tracking per distinct song play event (skips synthetic mock IDs)
+    const trackPlayId = (currentTrack._id || currentTrack.id || '').toString().trim();
+    if (trackPlayId && !/^(track-\d+|mock-|temp-|client-|local-)/i.test(trackPlayId)) {
+      if (lastTrackedPlayIdRef.current !== trackPlayId) {
+        lastTrackedPlayIdRef.current = trackPlayId;
+        songsAPI.play(trackPlayId).catch(() => {});
       }
     }
 
@@ -449,10 +454,6 @@ export const PlayerProvider = ({ children }) => {
         setShuffleHistory([newIdx]);
         setShufflePointer(0);
       }
-    }
-
-    if (normTrack._id || normTrack.id) {
-      songsAPI.play(normTrack._id || normTrack.id).catch(() => {});
     }
 
     const currentId = currentTrackRef.current?.id || currentTrackRef.current?._id;
