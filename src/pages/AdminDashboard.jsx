@@ -235,7 +235,7 @@ export const AdminDashboard = () => {
     try {
       const [statsRes, healthRes] = await Promise.all([
         adminAPI.getStats().catch(() => null),
-        fetch('/api/health').then(r => r.json()).catch(() => null)
+        adminAPI.getHealth().catch(() => null)
       ]);
       if (statsRes?.data?.stats) setStats(statsRes.data.stats);
       if (healthRes) setHealth(healthRes);

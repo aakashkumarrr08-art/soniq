@@ -1,6 +1,9 @@
 import axios from 'axios';
 
-const API_BASE = '/api';
+const rawApiUrl = import.meta.env?.VITE_API_URL;
+const API_BASE = rawApiUrl
+  ? `${rawApiUrl.replace(/\/+$/, '')}/api`
+  : '/api';
 
 export const apiClient = axios.create({
   baseURL: API_BASE,
@@ -180,6 +183,10 @@ export const usersAPI = {
 
 // Admin APIs
 export const adminAPI = {
+  getHealth: async () => {
+    const res = await apiClient.get('/health');
+    return res.data;
+  },
   getStats: async () => {
     const res = await apiClient.get('/admin/stats');
     return res.data;
