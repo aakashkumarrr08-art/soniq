@@ -308,7 +308,7 @@ export const ARTIST_GENUINE_TRACKS = {
     createTrack("SAcpESN_Fk4", "Dil Diyan Gallan", "Atif Aslam", "Tiger Zinda Hai", "YRF", "YRF", 260, "4:20"),
     createTrack("gIOea2pgfIo", "Tere Sang Yaara", "Atif Aslam", "Rustom", "Zee Music Company", "Zee Music Company", 290, "4:50"),
     createTrack("qpIdoaaPa6U", "Jeene Laga Hoon", "Atif Aslam", "Ramaiya Vastavaiya", "Tips Official", "Tips Official", 237, "3:57"),
-    createTrack("F2s7Ww3V28g", "Main Rang Sharbaton Ka", "Atif Aslam", "Phata Poster Nikhla Hero", "Tips Official", "Tips Official", 263, "4:23"),
+    createTrack("aKdqQ5BC_S4", "Main Rang Sharbaton Ka", "Atif Aslam", "Phata Poster Nikhla Hero", "Tips Official", "Tips Official", 263, "4:23"),
     createTrack("P8PWN1OmZOA", "Tu Jaane Na", "Atif Aslam", "Ajab Prem Ki Ghazab Kahani", "Tips Official", "Tips Official", 338, "5:38")
   ],
   "neha-kakkar": [

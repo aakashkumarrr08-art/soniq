@@ -88,7 +88,13 @@ export const songsAPI = {
     return res.data;
   },
   play: async (id) => {
-    const res = await apiClient.post(`/songs/${id}/play`);
+    if (!id || typeof id !== 'string') return null;
+    const cleanId = id.trim();
+    // Guard against synthetic client-side IDs (e.g., track-1..track-8, mock-*, temp-*, local-*)
+    if (/^(track-\d+|mock-|temp-|client-|local-)/i.test(cleanId)) {
+      return { success: true, skipped: true, reason: 'synthetic_id' };
+    }
+    const res = await apiClient.post(`/songs/${encodeURIComponent(cleanId)}/play`);
     return res.data;
   },
 };

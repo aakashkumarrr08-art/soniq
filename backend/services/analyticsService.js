@@ -1,4 +1,5 @@
 import { RecentlyPlayed } from "../models/RecentlyPlayed.js";
+import { Song } from "../models/Song.js";
 
 let _analyticsMock = null;
 
@@ -38,10 +39,41 @@ export async function recordPlaybackAnalytics(song, user = null) {
     return _analyticsMock.recordPlayback(song, user);
   }
 
-  // Real production analytics pipeline
-  song.realPlays = (song.realPlays || 0) + 1;
-  song.plays = (song.demoPlays || 0) + song.realPlays;
-  await song.save();
+  // Real production analytics pipeline:
+  // Atomic increment via $inc preserves counter semantics (realPlays + 1, plays + 1)
+  // and arithmetic invariant (plays = demoPlays + realPlays) without triggering full-document
+  // validation on legacy schema anomalies (e.g., legacy string album fields).
+  let updatedDoc = null;
+  if (song && song._id && typeof Song?.findByIdAndUpdate === 'function') {
+    try {
+      updatedDoc = await Song.findByIdAndUpdate(
+        song._id,
+        {
+          $inc: {
+            realPlays: 1,
+            plays: 1,
+          },
+        },
+        {
+          new: true,
+          runValidators: false,
+        }
+      );
+    } catch (err) {
+      console.warn(`[Analytics] Atomic play count update notice: ${err.message}`);
+    }
+  }
+
+  const realPlays = updatedDoc ? updatedDoc.realPlays : (song.realPlays || 0) + 1;
+  const demoPlays = updatedDoc ? (updatedDoc.demoPlays || 0) : (song.demoPlays || 0);
+  const plays = updatedDoc ? updatedDoc.plays : demoPlays + realPlays;
+
+  // Keep in-memory song object in sync
+  if (song) {
+    song.realPlays = realPlays;
+    song.demoPlays = demoPlays;
+    song.plays = plays;
+  }
 
   let recentlyPlayed = null;
   if (user && user._id) {
